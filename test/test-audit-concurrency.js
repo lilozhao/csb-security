@@ -12,6 +12,9 @@
  * 本测试真的起多个进程往同一文件写，然后验链。
  */
 'use strict';
+// 本测试验的是「链不分叉」，不是落盘耐久性；/tmp 上 fsync 每次 ~200ms，
+// 60 条会把 30s 超时打爆。耐久性由 audit-chain.test.js 的末行截断用例单独守。
+process.env.AUDIT_FSYNC = '0';
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
