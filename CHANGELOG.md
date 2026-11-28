@@ -1,5 +1,23 @@
 # CHANGELOG · csb-security
 
+## 未发布（2026-11-28）— 审计锁超时改为拒写（fail-closed）
+
+**症状**：`_acquireLock()` 等 2000ms 拿不到锁就 `return null`，`append()` 继续**无锁直写**，
+注释自认「可能出现并发分叉」。分叉的是哈希链账本：一旦分叉整条链验不过，
+「不可篡改」退化成「一旦并发就作废」。而且它是**静默**的 —— 调用方无从知道这条记录
+有没有串行化保证。
+
+**修复**：
+- 超时**默认抛错**（`code=AUDIT_LOCK_TIMEOUT`），让调用方知道这次没写成，而不是拿到一个
+  看起来成功但没进链的记录。
+- 保留逃生通道：确需「宁可写下也不报错」的场景显式设 `CSB_AUDIT_LOCK_DEGRADE=1`，
+  且降级时打 `console.error` 留痕。
+- 等待时长可由 `CSB_AUDIT_LOCK_TIMEOUT_MS` 调（默认 10s；原 2s 对慢盘偏短）。
+
+**验证**：`test/test-audit-lock-failclosed.js` 4 项全通过；同一套测试打旧版实现 → T1/T4 红
+（旧版「没有抛错」且「拒写却落盘 1 行」）。既有 `test-audit-concurrency.js` 8 项、
+`test-audit-log.js` 13 项仍全绿，未误伤正常路径。
+
 ## v1.1.0（2026-11-03）— E2E 三态 + 验签不再默认通过（P0-4）
 
 ### 背景
