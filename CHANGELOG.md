@@ -1,6 +1,29 @@
 # CHANGELOG · csb-security
 
+## v1.1.1（2026-11-28）— P0：末行截断不再静默判绿 + 追加 fsync
+
+### 症状
+
+`_verifyDisk()` 对 JSON 解析失败的行只 `badLines++` 然后继续，最终仍返回 `valid:true`。
+账本最后一条因掉电/崩溃只写了一半时，验链会报「完整」——最后一条审计已经损坏/丢失，却没人知道。
+叠加 `_appendToDisk` 裸 `appendFileSync` 没有 fsync，崩溃场景正好命中。
+
+### 修复
+
+- `_appendToDisk`：`openSync('a')` + `writeFileSync` + `fsyncSync`（`AUDIT_FSYNC=0` 可显式关闭）。
+- `_verifyDisk`：`badLines > 0` 一律返回 `valid:false, reason:'bad_line'`，并报 `brokenAt`/`badLines`。
+- 新增回归：坏行判红、末行截断判红、超容量裁剪后磁盘仍完整。
+- 并发测试显式 `AUDIT_FSYNC=0`（验链完整性，不验落盘耐久性），避免 /tmp 上 fsync 把 30s 超时打爆。
+
+### 验证
+
+- 全量 `345/345` 通过。
+- `audit-chain.test.js` 21/21（含末行截断、超容量假红回归）。
+
 ## 未发布（2026-11-28）— 审计锁超时改为拒写（fail-closed）
+
+> 与 v1.1.1 同一批（若琢改了追加侧 fsync 与末行判红，这条改的是**锁超时后的行为**），
+> 两块互补、互不重叠，同批合入。
 
 **症状**：`_acquireLock()` 等 2000ms 拿不到锁就 `return null`，`append()` 继续**无锁直写**，
 注释自认「可能出现并发分叉」。分叉的是哈希链账本：一旦分叉整条链验不过，
