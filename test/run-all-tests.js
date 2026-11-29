@@ -23,6 +23,9 @@ const tests = [
   { name: 'token-binding.js (Layer 3 Token 绑定)', file: 'test-token-binding.js' },
   { name: 'pkce.js (Layer 3 PKCE)', file: 'test-pkce.js' },
   { name: 'audit-log.js (Layer 5 哈希链审计)', file: 'test-audit-log.js' },
+  // [2026-11-29 补] 坏行定位工具此前**没有任何调用方** —— 工具存在 ≠ 工具能用。
+  //   现在接进主测试路径：坏行能被定位到行号+seq，且定位口径与验链口径一致。
+  { name: 'audit-badlines.js (坏行定位工具接入主路径)', file: 'test-audit-badlines.js' },
   { name: 'audit-concurrency.js (哈希链并发不断链)', file: 'test-audit-concurrency.js' },
   { name: 'tamper-check.js (Layer 5 篡改校验)', file: 'test-tamper-check.js' },
   { name: 'replay-guard.js (Layer 4 重放防护)', file: 'test-replay-guard.js' },
