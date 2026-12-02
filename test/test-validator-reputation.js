@@ -6,6 +6,7 @@
 
 const assert = require('assert');
 const { ValidatorReputation, FREEZE_MS, RECOVER_LINEAR_MS, RECOVER_CLEAN_MS } = require('../lib/verify/validator-reputation');
+const { cstIso } = require('../lib/cst');
 
 let passed = 0;
 let failed = 0;
@@ -74,7 +75,8 @@ test('第三次失准 → 降级 0.5 + 冻结 72h + 不可签', () => {
   const s3 = rep.recordFault(VALIDATOR, EVIDENCE);
   assert.strictEqual(s3.weight, 0.5);
   assert.strictEqual(s3.frozen, true);
-  assert.strictEqual(s3.frozenUntil, new Date(clock.now() + FREEZE_MS).toISOString());
+  // CST-01（2026-12-02）：落盘时间统一 CST（+08:00），不再是 UTC 尾缀 Z
+  assert.strictEqual(s3.frozenUntil, cstIso(clock.now() + FREEZE_MS));
   const cs = rep.canSign(VALIDATOR);
   assert.strictEqual(cs.allowed, false);
   assert.strictEqual(cs.reason, 'frozen');

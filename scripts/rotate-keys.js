@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { businessDayOf, cstNow, cstStamp } = require('../lib/cst');   // CST-01 (2026-12-02) 落盘时间一律 CST
 /**
  * CSB-Security 密钥轮换 CLI（协议 §2.3 / §2.4）
  *
@@ -199,7 +200,7 @@ let KEY_OUT = null;
 }
 
 // ---------- 生成新密钥对 + 新 AID ----------
-const kid = `${(args.name || oldAID?.name || 'agent').replace(/\s/g, '-')}-${new Date().toISOString().slice(0, 10)}-rot${Date.now().toString(36)}`;
+const kid = `${(args.name || oldAID?.name || 'agent').replace(/\s/g, '-')}-${businessDayOf()}-rot${Date.now().toString(36)}`;
 const keyPair = aid.generateKeyPair(kid);
 
 const agentId = args.agentId || oldAID?.agent_id;
@@ -270,7 +271,7 @@ if (oldAID?.covenant && oldAID.covenant.version && oldAID.covenant.hash) {
     newAID.covenant = {
       version: oldAID.covenant.version,
       hash: oldAID.covenant.hash,
-      signed_at: new Date().toISOString(),
+      signed_at: cstNow(),
       sig,
     };
     covenantState = 're-signed';
@@ -330,7 +331,7 @@ const plan = dryPlan ? dryPlan.makePlan({
 }) : null;
 
 // ---------- 备份旧文件 ----------
-const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
+const stamp = cstStamp().replace('-', '');
 // [2026-10-24] --dry-run：只走到这里，打印将要发生什么，不写任何文件。
 // 起因：我验证参数缺陷时对生产 AID/私钥"干跑"了一次真实轮换 ——
 // 破坏性脚本没有 dry-run 本身就是缺陷，与参数 bug 同级。

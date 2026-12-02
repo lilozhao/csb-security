@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { businessDayOf } = require('../lib/cst');   // CST-01 (2026-12-02) 落盘时间一律 CST
 /**
  * gen-aid.js — 生成 AID 文档示例
  *
@@ -12,7 +13,7 @@ const path = require('path');
 const agentName = process.argv[2] || '若兰';
 
 // 1. 生成密钥对
-const { publicJwk, privateKey } = csb.generateKeyPair(`key-${new Date().toISOString().slice(0, 10)}`);
+const { publicJwk, privateKey } = csb.generateKeyPair(`key-${businessDayOf()}`);
 
 // 2. 生成 AID
 const aid = csb.generateAID({

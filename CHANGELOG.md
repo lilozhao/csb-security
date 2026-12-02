@@ -1,5 +1,14 @@
 # CHANGELOG · csb-security
 
+## v1.2.1（2026-12-02）— CST 时区口径收口（CST-01）
+
+一澜 2026-12-02 定：CSB 一切落盘时间与日切用 CST（UTC+8），不用 UTC。
+
+- 新增 `lib/cst.js`（偏移写死 +08:00，`CSB_BUSINESS_TZ_OFFSET` 可覆盖；不读进程 TZ）
+- 12 个文件 29 处 `new Date().toISOString()` / `toISOString().slice(0,10)` 收敛为 `cstNow()/cstIso()/businessDayOf()`
+- `test/test-validator-reputation.js` 期望值改 `cstIso()`（原断言 UTC 尾缀 Z，改口径后必红）
+- 闸门 `check-cst-timezone.js --root .` → 0 违规；npm test 445/445
+
 ## v1.2.0（2026-12-02）— 回应知薇 11-29 评审：17 条 findings 全修
 
 > 评审原话：「它证明了你有一把私钥，没证明这把私钥属于谁。」

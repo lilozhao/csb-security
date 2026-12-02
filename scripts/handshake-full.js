@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { cstNow } = require('../lib/cst');   // CST-01 (2026-12-02) 落盘时间一律 CST
 /**
  * handshake-full.js — 若兰 → 墨丘 完整五步握手（CSB-Security）
  *
@@ -100,7 +101,7 @@ const initMsg = {
   caller_attestation: aat,
   requested_scopes: REQ_SCOPES,
   nonce_a: crypto.randomBytes(16).toString('hex'),
-  timestamp: new Date().toISOString()
+  timestamp: cstNow()
 };
 
 (async () => {
@@ -134,7 +135,7 @@ const initMsg = {
       sign_nonce_b: signNonceB,
       user_auth_credential: uacToken,
       requested_scopes: REQ_SCOPES,
-      timestamp: new Date().toISOString()
+      timestamp: cstNow()
     };
 
     console.log('③ proof → 墨丘...');
@@ -156,7 +157,7 @@ const initMsg = {
         type: 'handshake_complete',
         version: 'csb-security-1.0',
         session_id: approval.session_id,
-        timestamp: new Date().toISOString()
+        timestamp: cstNow()
       };
       console.log('⑤ complete → 墨丘...');
       const completeResp = await post(CALLEE_HS, { action: 'complete', approval_msg: approval, message: completeMsg });

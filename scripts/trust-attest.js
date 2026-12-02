@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { cstIso } = require('../lib/cst');   // CST-01 (2026-12-02) 落盘时间一律 CST
 /**
  * trust-attest.js — 信任升级 · 追溯认定 CLI（P0）
  *
@@ -73,7 +74,7 @@ function cmdStatus(args) {
   if (args.agent) {
     const rec = store.getLevel(args.agent);
     console.log(`${args.agent}: ${fmt(rec)}`);
-    console.log(`  证据条目 ${rec.evidenceSeqs.length} 条 | 最近正向 ${rec.lastPositiveTs ? new Date(rec.lastPositiveTs).toISOString() : '（无）'}`);
+    console.log(`  证据条目 ${rec.evidenceSeqs.length} 条 | 最近正向 ${rec.lastPositiveTs ? cstIso(rec.lastPositiveTs) : '（无）'}`);
     return;
   }
   const all = store.replay();

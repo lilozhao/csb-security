@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const { cstNow } = require('../lib/cst');   // CST-01 (2026-12-02) 落盘时间一律 CST
 /**
  * handshake-ruolan.js — 若兰 → 墨丘 身份锚点握手（CSB-Security 五步握手 init）
  *
@@ -54,7 +55,7 @@ const init = {
   requested_scopes: ['a2a.message', 'a2a.relay'],
   security_level: 1,
   nonce_a: crypto.randomBytes(16).toString('hex'),
-  timestamp: new Date().toISOString()
+  timestamp: cstNow()
 };
 
 // ⚠️ caller_aid 必须在 body 顶层（security-handshake.js 从 req.body.caller_aid 读取）
