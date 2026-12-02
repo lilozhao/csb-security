@@ -42,7 +42,14 @@ const tests = [
   // 红线 2 落码（2026-10-21 · Harness² 对照表 §4 红线 2）
   { name: 'h0-fingerprint-guard.js (H0 前后 C1/C2 指纹一致否则拒启)', file: 'test-h0-fingerprint-guard.js' },
   // P0-0b（2026-11-02）：信任账本规范化盲区修复 —— v2 含嵌套字段，v1 兼容
-  { name: 'ledger-canon-v2.js (P0-0b 账本规范化分版本)', file: 'test-ledger-canon-v2.js' }
+  { name: 'ledger-canon-v2.js (P0-0b 账本规范化分版本)', file: 'test-ledger-canon-v2.js' },
+  // A-11（2026-12-02）：三个「守 P0 里程碑却不在闸门里」的套件 —— 不登记就等于 CI 不覆盖
+  { name: 'audit-lock-failclosed.js (锁超时 fail-closed)', file: 'test-audit-lock-failclosed.js' },
+  { name: 'rotate-and-pin-conflict.js (换钥未声明必须非 0 且 pin 表不动)', file: 'test-rotate-and-pin-conflict.js', timeout: 180000 },
+  // S-16 / S-17（2026-12-02）：门面与两个「零测试」文件进闸门
+  { name: 'facade.js (lib/index.js 公共门面)', file: 'test-facade.js' },
+  { name: 'audit-chain.js (验链能报红自测)', file: 'test-audit-chain.js' }
+  // 注：test-audit-badlines.js 已由若琢在 11-29 登记（见上方条目），此处不重复登记。
 ];
 
 async function runAllTests() {
@@ -51,6 +58,7 @@ async function runAllTests() {
   let totalPassed = 0;
   let totalFailed = 0;
   let allPassed = true;
+  const unaccounted = [];   // 输出解析不到用例数的文件（账对不上，必须报）
 
   for (const test of tests) {
     console.log(`运行测试: ${test.name}`);
@@ -59,25 +67,65 @@ async function runAllTests() {
     try {
       const output = execSync(`node ${path.join(__dirname, test.file)}`, {
         encoding: 'utf-8',
-        timeout: 30000
+        timeout: test.timeout || 30000
       });
 
       console.log(output);
 
-      const match = output.match(/通过: (\d+)\n失败: (\d+)/);
-      if (match) {
-        totalPassed += parseInt(match[1]);
-        totalFailed += parseInt(match[2]);
-      } else {
-        // 兼容 "xxx: N passed, M failed" 格式（新增测试模块）
-        const alt = output.match(/(\d+) passed, (\d+) failed/);
-        if (alt) {
-          totalPassed += parseInt(alt[1]);
-          totalFailed += parseInt(alt[2]);
-        } else {
-          console.log(`⚠️ 未识别测试输出格式: ${test.file}`);
-        }
+      // ── 汇总解析：三种口径，按顺序取第一个能解析的 ────────────────
+      //
+      // 为什么写成这样（2026-12-02 第三次踩同一个坑）：
+      //   原实现只认 `通过: N\n失败: M` 这一种排版（换行分隔）。
+      //   新测试写成 `通过: N  失败: M`（同一行）就解析不到，
+      //   于是 32 个用例被**静默计 0**，总数 408 看起来"没错"，其实少算。
+      //   「绿灯没错、数字在说谎」在本仓已发生三次（11-29 / 12-02 / 今天）。
+      //   现在：多认几种排版 → 再不行按 ✅/❌ 行逐条数 → 都解析不到就**判失败**，
+      //   不许让「没算清」混进「全绿」。
+      let gotP = null, gotF = null;
+
+      // ① 显式汇总：允许换行或空格分隔
+      let m = output.match(/通过[:：]\s*(\d+)[\s\S]{0,8}?失败[:：]\s*(\d+)/);
+      if (m) { gotP = +m[1]; gotF = +m[2]; }
+
+      // ② "xxx: N passed, M failed" / "N passed, M failed"
+      if (gotP === null) {
+        m = output.match(/(\d+)\s*passed[,，]?\s*(\d+)\s*failed/i);
+        if (m) { gotP = +m[1]; gotF = +m[2]; }
       }
+
+      // ②b "审计验链自测：21/21 通过" —— 分子/分母式（passed/total）
+      //     漏了这一种，audit-chain.js 的 21 例就只剩兜底数到的 1 行 ✅（少算 20）
+      if (gotP === null) {
+        m = output.match(/(\d+)\s*\/\s*(\d+)\s*通过/);
+        if (m) { gotP = +m[1]; gotF = Math.max(0, +m[2] - +m[1]); }
+      }
+
+      // ③ "结果: N 通过 · M 失败" / "ℹ pass N" / "ℹ fail M"（node:test 口径）
+      if (gotP === null) {
+        const p1 = output.match(/ℹ pass (\d+)/);
+        const f1 = output.match(/ℹ fail (\d+)/);
+        if (p1 || f1) { gotP = +(p1 ? p1[1] : 0); gotF = +(f1 ? f1[1] : 0); }
+      }
+
+      // ④ 兜底：逐条数 ✅ / ❌ 标记行（大多数套件每条用例打一行）
+      if (gotP === null) {
+        const okLines = (output.match(/^\s*✅/gm) || []).length;
+        const badLines = (output.match(/^\s*❌/gm) || []).length;
+        if (okLines + badLines > 0) { gotP = okLines; gotF = badLines; }
+      }
+
+      if (gotP === null) {
+        // 解析不到 ≠ 0 个用例。这是「账没对上」，必须让汇总失败，不能静默当 0。
+        console.log(`❌ 未识别测试输出格式（用例数未知，不许当 0）: ${test.file}`);
+        unaccounted.push(test.file);
+        allPassed = false;
+        continue;
+      }
+
+      totalPassed += gotP;
+      totalFailed += gotF;
+      // 每个文件的用例数都露出来：数字对不上时，第一眼看得出是哪个文件少算了
+      console.log(`  ↳ 计入 ${gotP} 通过 / ${gotF} 失败`);
     } catch (error) {
       console.log(`❌ 测试失败: ${error.message}`);
       allPassed = false;
@@ -93,6 +141,10 @@ async function runAllTests() {
   console.log(`总失败: ${totalFailed}`);
   console.log(`总计: ${totalPassed + totalFailed}`);
   console.log(`通过率: ${((totalPassed / (totalPassed + totalFailed)) * 100).toFixed(1)}%`);
+  if (unaccounted.length) {
+    console.log(`\n⚠️ 有 ${unaccounted.length} 个文件用例数未计入（账对不上 = 不算通过）:`);
+    for (const f of unaccounted) console.log(`   · ${f}`);
+  }
 
   if (allPassed && totalFailed === 0) {
     console.log('\n✅ 所有测试通过！');

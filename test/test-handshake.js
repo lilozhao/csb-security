@@ -7,6 +7,7 @@
 const assert = require('assert');
 const { HandshakeManager, HandshakeError, SECURITY_LEVEL } = require('../lib/handshake/handshake');
 const aid = require('../lib/identity/aid');
+const aat = require('../lib/identity/aat');
 
 let passed = 0;
 let failed = 0;
@@ -116,15 +117,107 @@ test('Level 1 caller 直接建会话', () => {
   assert.strictEqual(result.session.security_level, SECURITY_LEVEL.LIGHT);
 });
 
-// 4. Level 0 直接会话
-test('Level 0 无握手直接会话', () => {
+// 4. Level 0（A-01 修复后）
+//    旧用例断言「initiate 能产出 directSession」—— 那正是漏洞的一半：
+//    呼叫方能在网上给自己发一张通行证。现在两侧都收紧。
+test('Level 0 不能由呼叫方发起', () => {
   const mgr = new HandshakeManager();
-  const init = mgr.initiate({
-    callerId: CALLER, calleeId: CALLEE,
-    requestedScopes: ['chat'], securityLevel: SECURITY_LEVEL.NONE
+  assert.throws(
+    () => mgr.initiate({
+      callerId: CALLER, calleeId: CALLEE,
+      requestedScopes: ['chat'], securityLevel: SECURITY_LEVEL.NONE
+    }),
+    /level 0 不能由呼叫方发起/
+  );
+});
+
+test('Level 0：外部传入 directSession 一律拒绝（原 PoC 复现）', () => {
+  const mgr = new HandshakeManager();
+  assert.throws(
+    () => mgr.processInit(
+      {
+        type: 'handshake_init',
+        level: 0,
+        directSession: { scopes_granted: ['*', 'memory:write', 'delegate'], ttl: 999999 }
+      },
+      { calleePrivateKey: calleeKey.privateKey, calleeAID, callerAID: { agent_id: CALLER, public_key: callerKey.publicJwk } }
+    ),
+    (e) => e.code === 'level0_forbidden'
+  );
+});
+
+test('Level 0：同 host 的本地 peer 由被叫方生成会话，且只采认可分范围', () => {
+  const mgr = new HandshakeManager();
+  const r = mgr.processInit(
+    {
+      type: 'handshake_init',
+      level: 0,
+      requested_scopes: ['chat', 'memory:write'], // 想多要 memory:write
+      directSession: { scopes_granted: ['*'] }     // 必须被忽略
+    },
+    {
+      calleePrivateKey: calleeKey.privateKey,
+      calleeAID,
+      callerAID: { agent_id: CALLER, public_key: callerKey.publicJwk },
+      calleeAllowedScopes: ['chat'],               // 被叫方策略
+      localPeer: { userId: 'user-yilan', host: String(calleeAID.agent_id).split('@')[1] }
+    }
+  );
+  assert.ok(r.directSession);
+  assert.deepStrictEqual(r.directSession.scopes_granted, ['chat'], '必须按被叫方策略收窄，且忽略请求体 directSession');
+  assert.strictEqual(r.directSession.security_level, SECURITY_LEVEL.NONE);
+});
+
+test('Level 0：跨机 localPeer 拒绝', () => {
+  const mgr = new HandshakeManager();
+  assert.throws(
+    () => mgr.processInit(
+      { type: 'handshake_init', level: 0, requested_scopes: ['chat'] },
+      {
+        calleePrivateKey: calleeKey.privateKey, calleeAID,
+        callerAID: { agent_id: CALLER, public_key: callerKey.publicJwk },
+        calleeAllowedScopes: ['chat'],
+        localPeer: { userId: 'user-x', host: '10.9.9.9:3100' }
+      }
+    ),
+    (e) => e.code === 'level0_forbidden'
+  );
+});
+
+// 4b. A-02：caller_id 必须与 AAT.iss / callerAID.agent_id 三处一致
+test('冒充：caller_id 写 victim、令牌 iss 是 attacker → 拒绝', () => {
+  const mgr = new HandshakeManager();
+  const attackerKey = aid.generateKeyPair('attacker');
+  const VICTIM = 'victim@10.0.0.214:3100';
+
+  // 攻击者用自己的私钥签一枚合法 AAT，iss = attacker
+  const fakeAat = aat.createAAT({
+    privateKey: attackerKey.privateKey,
+    issuer: CALLER,
+    audience: CALLEE,
+    capabilities: ['a2a:send']
   });
-  assert.ok(init.directSession);
-  assert.strictEqual(init.directSession.security_level, SECURITY_LEVEL.NONE);
+  // callerAID 也是攻击者自己的（自洽）
+  const attackerAID = { agent_id: CALLER, public_key: attackerKey.publicJwk };
+
+  const init = {
+    type: 'handshake_init',
+    version: 1,
+    level: 1,
+    caller_id: VICTIM,        // ← 冒充
+    callee_id: CALLEE,
+    caller_attestation: fakeAat,
+    requested_scopes: ['a2a:send'],
+    nonce_a: 'n-' + Date.now(),
+    timestamp: new Date().toISOString()
+  };
+
+  assert.throws(
+    () => mgr.processInit(init, {
+      calleePrivateKey: calleeKey.privateKey, calleeAID, callerAID: attackerAID
+    }),
+    (e) => e.code === 'caller_mismatch'
+  );
 });
 
 // 5. Level 3 需要用户实时确认

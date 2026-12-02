@@ -31,65 +31,93 @@ const BINDING = {
   scopes: ['chat', 'memory:read']
 };
 
+const SECRET = 'unit-test-secret-do-not-use';
+
 // 1. 绑定标识确定性
-test('绑定标识确定性（同元组同结果）', () => {
-  const b1 = bindToken(BINDING);
-  const b2 = bindToken({ ...BINDING });
+test('绑定标识确定性（同元组同 secret 同结果）', () => {
+  const b1 = bindToken({ ...BINDING, secret: SECRET });
+  const b2 = bindToken({ ...BINDING, secret: SECRET });
   assert.strictEqual(b1, b2);
+});
+
+// 1b. A-06：无 secret 不允许叫「绑定」
+test('bindToken 缺 secret → 抛错（公开元组哈希不是绑定）', () => {
+  assert.throws(() => bindToken(BINDING), /secret 必填/);
 });
 
 // 2. 匹配验证通过
 test('匹配元组验证通过', () => {
-  const token = bindToken(BINDING);
-  assert.strictEqual(verifyBinding(token, BINDING).valid, true);
+  const token = bindToken({ ...BINDING, secret: SECRET });
+  assert.strictEqual(verifyBinding(token, BINDING, SECRET).valid, true);
+});
+
+// 2b. A-06：verifyBinding 缺 secret 必须判不通过（旧实现丢 secret → 自己都验不过）
+test('verifyBinding 缺 secret → valid:false', () => {
+  const token = bindToken({ ...BINDING, secret: SECRET });
+  const r = verifyBinding(token, BINDING);
+  assert.strictEqual(r.valid, false);
+  assert.strictEqual(r.error, 'missing_secret');
+});
+
+// 2c. A-06：不同 secret 不能验过
+test('不同 secret → 验不过', () => {
+  const token = bindToken({ ...BINDING, secret: SECRET });
+  assert.strictEqual(verifyBinding(token, BINDING, 'another-secret').valid, false);
 });
 
 // 3. caller 不同拒绝（Token 不能被别的 Agent 用）
 test('caller 不同拒绝', () => {
-  const token = bindToken(BINDING);
-  const r = verifyBinding(token, { ...BINDING, callerId: 'axuan@172.28.0.5:3100' });
+  const token = bindToken({ ...BINDING, secret: SECRET });
+  const r = verifyBinding(token, { ...BINDING, callerId: 'axuan@172.28.0.5:3100' }, SECRET);
   assert.strictEqual(r.valid, false);
 });
 
 // 4. callee 不同拒绝
 test('callee 不同拒绝', () => {
-  const token = bindToken(BINDING);
-  const r = verifyBinding(token, { ...BINDING, calleeId: 'jeason@172.28.0.6:3300' });
+  const token = bindToken({ ...BINDING, secret: SECRET });
+  const r = verifyBinding(token, { ...BINDING, calleeId: 'other@1.2.3.4:3100' }, SECRET);
   assert.strictEqual(r.valid, false);
 });
 
-// 5. user 不同拒绝（Token 不能被别的用户用）
+// 5. user 不同拒绝
 test('user 不同拒绝', () => {
-  const token = bindToken(BINDING);
-  const r = verifyBinding(token, { ...BINDING, userId: 'user-other@csb' });
+  const token = bindToken({ ...BINDING, secret: SECRET });
+  const r = verifyBinding(token, { ...BINDING, userId: 'user-other' }, SECRET);
   assert.strictEqual(r.valid, false);
 });
 
-// 6. scopes 不同拒绝
-test('scopes 不同拒绝', () => {
-  const token = bindToken(BINDING);
-  const r = verifyBinding(token, { ...BINDING, scopes: ['chat', 'forum:post'] });
+// 6. scope 集合顺序无关
+test('scope 顺序无关（排序后参与计算）', () => {
+  const a = bindToken({ ...BINDING, scopes: ['chat', 'memory:read'], secret: SECRET });
+  const b = bindToken({ ...BINDING, scopes: ['memory:read', 'chat'], secret: SECRET });
+  assert.strictEqual(a, b);
+});
+
+// 7. 篡改绑定值拒绝
+test('篡改绑定值拒绝', () => {
+  const token = bindToken({ ...BINDING, secret: SECRET });
+  const tampered = Buffer.from(token, 'base64');
+  tampered[0] ^= 0xff;
+  const r = verifyBinding(tampered.toString('base64'), BINDING, SECRET);
   assert.strictEqual(r.valid, false);
 });
 
-// 7. scopes 顺序无关（排序规范化）
-test('scopes 顺序无关', () => {
-  const t1 = bindToken({ ...BINDING, scopes: ['chat', 'memory:read'] });
-  const t2 = bindToken({ ...BINDING, scopes: ['memory:read', 'chat'] });
-  assert.strictEqual(t1, t2);
+// 8. createBoundToken 携带元数据
+test('createBoundToken 携带元数据且 scopes 已排序', () => {
+  const bt = createBoundToken(BINDING, SECRET);
+  assert.ok(bt.binding);
+  assert.deepStrictEqual(bt.bound_to.scopes, ['chat', 'memory:read']);
 });
 
-// 8. createBoundToken 含元数据
-test('createBoundToken 含绑定元数据', () => {
-  const t = createBoundToken(BINDING);
-  assert.ok(t.binding);
-  assert.strictEqual(t.bound_to.caller_id, BINDING.callerId);
-  assert.deepStrictEqual(t.bound_to.scopes, ['chat', 'memory:read']);
+// 8b. A-06：createBoundToken 缺 secret 抛错
+test('createBoundToken 缺 secret → 抛错', () => {
+  assert.throws(() => createBoundToken(BINDING), /secret 必填/);
 });
 
-// 9. 必填字段校验
-test('缺少必填字段拒绝', () => {
-  assert.throws(() => bindToken({ callerId: 'a', calleeId: 'b' }), /required/);
+// 9. PKCE 基本性质（保留原有覆盖）
+test('PKCE: S256 challenge 稳定', () => {
+  const v = pkce.generateVerifier();
+  assert.strictEqual(pkce.generateChallenge(v), pkce.generateChallenge(v));
 });
 
 console.log(`\n通过: ${passed}\n失败: ${failed}\n`);

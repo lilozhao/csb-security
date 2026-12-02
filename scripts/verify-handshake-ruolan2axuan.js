@@ -7,19 +7,23 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 
-const { HandshakeManager, SECURITY_LEVEL } = require('/home/node/.openclaw/workspace/csb-security/lib/handshake/handshake');
-const aid = require('/home/node/.openclaw/workspace/csb-security/lib/identity/aid');
+// [A-13 · 2026-12-02] 不再写死本机绝对路径与内网地址：
+//   路径按 __dirname 解析（换机器/换工作区照跑）；
+//   地址与端口用环境变量覆盖，默认值只是本机部署的样例，不是契约。
+const { HandshakeManager, SECURITY_LEVEL } = require('../lib/handshake/handshake');
+const aid = require('../lib/identity/aid');
 
-const DATA = '/home/node/.openclaw/workspace/csb-security/data';
+const DATA = process.env.CSB_DATA_DIR || path.join(__dirname, '..', 'data');
+const CALLEE_HOST = process.env.CSB_CALLEE_HOST || '172.28.0.5:3100';
 const CALLER_AID = JSON.parse(fs.readFileSync(path.join(DATA, 'ruolan-aid.json'), 'utf8'));
 const CALLER_KEY = fs.readFileSync(path.join(DATA, 'ruolan-private-key.pem'), 'utf8');
 const CALLEE_AID = JSON.parse(fs.readFileSync(path.join(DATA, 'axuan-aid.json'), 'utf8'));
 const USER_KEY = fs.readFileSync(path.join(DATA, 'yilan-user-key.pem'), 'utf8');
 const USER_ID = 'user-yilan@csb';
 
-const CALLER_ID = 'ruolan@172.28.0.214:3100';
-const CALLEE_ID = 'axuan@172.28.0.5:3100';
-const CALLEE_ENDPOINT = 'http://172.28.0.5:3100/a2a/handshake';
+const CALLER_ID = CALLER_AID.agent_id;
+const CALLEE_ID = CALLEE_AID.agent_id;
+const CALLEE_ENDPOINT = process.env.CSB_CALLEE_HANDSHAKE || `http://${CALLEE_HOST}/a2a/handshake`;
 const SCOPES = ['a2a.route', 'a2a.delegate', 'a2a.status', 'memory.query'];
 
 function post(url, body) {

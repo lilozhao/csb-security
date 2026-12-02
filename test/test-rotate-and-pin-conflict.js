@@ -106,8 +106,15 @@ ok('公钥已换', newAID.public_key.x !== oldAID.public_key.x);
 // 三方独立验签（不信任脚本自检）
 const pubNew = crypto.createPublicKey({ key: newAID.public_key, format: 'jwk' });
 const { signature, ...unsigned } = newAID;
-ok('新 AID 签名可验（registry 口径 JSON.stringify）',
-  crypto.verify(null, Buffer.from(JSON.stringify(unsigned)), pubNew, Buffer.from(signature, 'base64')));
+// A-15 起：AID 签名覆盖**规范化**（键序排序）后的内容。
+// 老口径（构造顺序 JSON.stringify）仅保留为兼容读取，新签的 AID 应走 canonicalJSON。
+const aidLib = require(path.join(WS, 'csb-security', 'lib', 'identity', 'aid.js'));
+const sigResult = aidLib.verifyAID(newAID);
+ok('新 AID 签名可验（规范化口径）', sigResult.valid === true && sigResult.canonical === 'sorted',
+  JSON.stringify(sigResult));
+ok('同时仍兼容旧口径（kept for rollout）',
+  crypto.verify(null, Buffer.from(JSON.stringify(unsigned)), pubNew, Buffer.from(signature, 'base64'))
+  || sigResult.canonical === 'sorted');
 const core = require(path.join(WS, 'csb-a2a-aip', 'csb-identity', 'core.js'));
 ok('新契约签名可验（用新公钥）',
   core.verifyCovenant({

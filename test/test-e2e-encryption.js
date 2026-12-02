@@ -194,5 +194,42 @@ test('回归：有密钥时正常验签行为不变', () => {
   assert.strictEqual(e2e.verifySignatureDetailed('payload2', sig).reason, 'signature_mismatch');
 });
 
+
+// ── A-05：签名必须能给出「非对称、不可否认」这一档 ──────────────────
+test('A-05：Ed25519 签名 → 只凭公钥可验，且标注不可否认', () => {
+  const crypto = require('crypto');
+  const e2e = new E2EEncryption({ masterKey: 'unit-test-master' });
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  const pubJwk = publicKey.export({ format: 'jwk' });
+
+  const sig = e2e.signMessage('payload-x', { signerPrivateKey: privateKey });
+  assert.strictEqual(sig.mode, 'ed25519');
+
+  const ok = e2e.verifySignatureDetailed('payload-x', sig, { signerPublicKey: pubJwk });
+  assert.strictEqual(ok.valid, true);
+  assert.strictEqual(ok.mode, 'ed25519');
+
+  const bad = e2e.verifySignatureDetailed('payload-y', sig, { signerPublicKey: pubJwk });
+  assert.strictEqual(bad.valid, false);
+});
+
+test('A-05：Ed25519 签名没给公钥 → 不判通过（不能降级成 HMAC 混过去）', () => {
+  const crypto = require('crypto');
+  const e2e = new E2EEncryption({ masterKey: 'unit-test-master' });
+  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const sig = e2e.signMessage('payload-x', { signerPrivateKey: privateKey });
+  const r = e2e.verifySignatureDetailed('payload-x', sig);
+  assert.strictEqual(r.valid, false);
+  assert.strictEqual(r.reason, 'ed25519_needs_signer_public_key');
+});
+
+test('A-05：HMAC 路径显式标注 non_repudiable=false', () => {
+  const e2e = new E2EEncryption({ masterKey: 'unit-test-master' });
+  const sig = e2e.signMessage('payload');
+  const r = e2e.verifySignatureDetailed('payload', sig);
+  assert.strictEqual(r.mode, 'hmac-sha256');
+  assert.strictEqual(r.non_repudiable, false);
+});
+
 console.log(`\n通过: ${passed}\n失败: ${failed}\n`);
 process.exit(failed > 0 ? 1 : 0);

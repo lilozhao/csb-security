@@ -5,6 +5,7 @@
  */
 
 const assert = require('assert');
+const crypto = require('crypto');
 const aat = require('../lib/identity/aat');
 const aid = require('../lib/identity/aid');
 
@@ -133,11 +134,68 @@ test('错误公钥验证拒绝', () => {
   assert.strictEqual(result.valid, false);
 });
 
-// 10. 通配符 aud
-test('aud 通配符 * 接受', () => {
-  const token = aat.createAAT({ privateKey, issuer: ISSUER, audience: '*' });
-  const result = aat.verifyAAT(token, { publicKey: publicJwk, expectedAudience: AUDIENCE });
-  assert.strictEqual(result.valid, true);
+// 10. 通配符 aud（A-03 修复后：签署与校验两侧都拒绝）
+//   旧用例断言「* 接受」—— 它把漏洞固化成了规格，属 A-12 同类。
+test('aud="*" 签发即拒绝（受众必须锚定具体实例）', () => {
+  assert.throws(
+    () => aat.createAAT({ privateKey, issuer: ISSUER, audience: '*' }),
+    /audience 不允许为/
+  );
+});
+
+test('外来令牌（手工签的 aud="*"）校验时也拒绝', () => {
+  // 模拟别的实现绕过 createAAT 直接签一枚 aud='*' —— 校验侧必须同样拦住
+  const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' })).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const payload = Buffer.from(JSON.stringify({
+    iss: ISSUER, sub: ISSUER, aud: '*', iat: now, exp: now + 300,
+    jti: 'forged-wildcard', capabilities: []
+  })).toString('base64url');
+  const sig = crypto.sign(null, Buffer.from(`${header}.${payload}`), privateKey).toString('base64url');
+  const token = `${header}.${payload}.${sig}`;
+  const r = aat.verifyAAT(token, { publicKey: publicJwk, expectedAudience: AUDIENCE });
+  assert.strictEqual(r.valid, false);
+  assert.strictEqual(r.error, 'audience_wildcard_forbidden');
+});
+
+// 10b. TTL 上限（A-03）
+test('ttl 超上限签发即拒绝', () => {
+  assert.throws(
+    () => aat.createAAT({ privateKey, issuer: ISSUER, audience: AUDIENCE, ttl: 315360000 }),
+    /ttl 超过上限/
+  );
+});
+
+test('外来长 TTL 令牌校验时拒绝（ttl_too_long）', () => {
+  const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' })).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const payload = Buffer.from(JSON.stringify({
+    iss: ISSUER, sub: ISSUER, aud: AUDIENCE, iat: now, exp: now + 315360000,
+    jti: 'forged-long-ttl', capabilities: []
+  })).toString('base64url');
+  const sig = crypto.sign(null, Buffer.from(`${header}.${payload}`), privateKey).toString('base64url');
+  const token = `${header}.${payload}.${sig}`;
+  const r = aat.verifyAAT(token, { publicKey: publicJwk, expectedAudience: AUDIENCE });
+  assert.strictEqual(r.valid, false);
+  assert.strictEqual(r.error, 'ttl_too_long');
+});
+
+// 10c. iss 绑定（A-02/A-03）
+test('expectedIssuer 不符 → issuer_mismatch', () => {
+  const token = aat.createAAT({ privateKey, issuer: ISSUER, audience: AUDIENCE });
+  const r = aat.verifyAAT(token, {
+    publicKey: publicJwk, expectedAudience: AUDIENCE, expectedIssuer: 'someone-else@1.1.1.1:3100'
+  });
+  assert.strictEqual(r.valid, false);
+  assert.strictEqual(r.error, 'issuer_mismatch');
+});
+
+test('expectedIssuer 相符 → 通过', () => {
+  const token = aat.createAAT({ privateKey, issuer: ISSUER, audience: AUDIENCE });
+  const r = aat.verifyAAT(token, {
+    publicKey: publicJwk, expectedAudience: AUDIENCE, expectedIssuer: ISSUER
+  });
+  assert.strictEqual(r.valid, true);
 });
 
 // 11. nonce 支持

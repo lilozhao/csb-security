@@ -10,6 +10,11 @@
  *   ① 行号  ② 原始字节  ③ 时间夹逼  ④ 尾行截断的识别
  *
  * 判据自检：把定位逻辑改坏（行号算错 / 坏行漏报），本测试必须变红。
+ *
+ * [2026-12-02 若兰补] 退出码三态：0=干净 / 2=有坏行 / 1=读不到。
+ *   原实现 writeFooter 里是 `process.exit(bad.length ? 0 : 0)` —— 两边都 0，
+ *   即「发现坏行」被算成「检查通过」。这正是本仓反复踩过的假绿形态，
+ *   所以除了输出内容，退出码也必须被钉住。
  */
 
 const assert = require('assert');
@@ -160,6 +165,39 @@ test('验链报出的坏行数 == 定位工具数出的坏行数（两处口径�
   const out = JSON.parse(r.stdout);
   assert.strictEqual(out.badLines, v.badLines, `验链说 ${v.badLines} 条坏行，定位工具说 ${out.badLines} 条`);
   assert.strictEqual(out.findings[0].lineNo, 2, '定位工具应指出插进去的那一行');
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ── ⑧ 退出码三态（2026-12-02 补）──────────────────────────────
+//    spawnSync 不抛错，所以要显式看 status。原实现两种情形都返回 0。
+test('退出码：干净账本 = 0', () => {
+  const r = runCli([fx.cleanFile, '--json']);
+  assert.strictEqual(r.status, 0, `干净账本应 exit 0，实际 ${r.status}`);
+});
+
+test('退出码：发现坏行 = 2（原实现这里是 0 = 假绿）', () => {
+  const r = runCli([fx.file, '--json']);
+  assert.strictEqual(r.status, 2, `有坏行应 exit 2，实际 ${r.status}`);
+});
+
+test('退出码：读不到文件 = 1（区别于"有坏行"）', () => {
+  const r = runCli([path.join(os.tmpdir(), 'csb-no-such-ledger.jsonl')]);
+  assert.strictEqual(r.status, 1, `读不到文件应 exit 1，实际 ${r.status}`);
+});
+
+test('判据自检：把 exit 2 改回 exit 0 → 上面的坏行用例必须红', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'csb-badlines-green-'));
+  const src = fs.readFileSync(CLI, 'utf8');
+  const mutated = src.replace('process.exit(bad.length ? 2 : 0);', 'process.exit(bad.length ? 0 : 0);');
+  assert.notStrictEqual(mutated, src, '变异没生效：源码里找不到 "? 2 : 0" 那行');
+  const mutCli = path.join(dir, 'audit-badlines.js');
+  fs.writeFileSync(mutCli, mutated, 'utf8');
+
+  const mut = spawnSync('node', [mutCli, fx.file, '--json'], { encoding: 'utf8', timeout: 20000 });
+  const real = runCli([fx.file, '--json']);
+  assert.strictEqual(mut.status, 0, '变异版应退回假绿');
+  assert.notStrictEqual(real.status, mut.status, '真版与变异版退出码相同 → 本判据抓不住变异');
 
   fs.rmSync(dir, { recursive: true, force: true });
 });

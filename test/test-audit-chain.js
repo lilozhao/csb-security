@@ -8,7 +8,9 @@
  *   修完之后最大的风险是「改成一律返回 true」：那会把假红换成更贵的假绿。
  *   所以这里既有**反例**（必须报红）也有**正例**（必须能报绿），还有**假红回归**（不许再误报）。
  *
- * 用法: node lib/audit/audit-chain.test.js
+ * 用法: node test/test-audit-chain.js
+ * [S-16 · 2026-12-02] 从 lib/audit/ 移到 test/：测试文件混在源码目录里，
+ *   既没人跑（不在 runner 登记表），也让「lib 里每个文件都是实现」这条直觉失效。
  * 退出码: 0 全过 / 1 有失败
  *
  * 维护: 若兰 🌸 | 2026-11-05
@@ -18,7 +20,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { AuditLog } = require('./audit-log.js');
+const { AuditLog } = require('../lib/audit/audit-log.js');
 
 let pass = 0;
 const fails = [];

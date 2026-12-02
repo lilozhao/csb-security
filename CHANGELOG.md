@@ -1,5 +1,50 @@
 # CHANGELOG · csb-security
 
+## v1.2.0（2026-12-02）— 回应知薇 11-29 评审：17 条 findings 全修
+
+> 评审原话：「它证明了你有一把私钥，没证明这把私钥属于谁。」
+> 本版把「签的东西」和「要证明的东西」对齐：令牌绑主体、限定范围、身份有锚。
+
+### P0
+- **A-01** 握手 Level 0 不再回显请求体自带的 `directSession`（原先在 callee 比对/时间戳/nonce/AAT 校验**之前**直接返回，实测回显 `scopes_granted:["*","memory:write","delegate"]`）。
+  现在：level 0 仅限同用户内部会话，会话由**被叫方**按自己策略生成，跨机一律 `level0_forbidden`；`initiate()` 拒绝发起 level 0。
+- **A-02** `caller_id` 与 `AAT.iss`、`callerAID.agent_id` 三处一致硬校验，任一不符 `caller_mismatch`。
+  顺序也改了：**先**比对身份再验签 —— 原先验签用的是攻击者自己提供的公钥，后面所有检查都在验攻击者自己。
+
+### P1
+- **A-03** AAT 加 `iss` 绑定（`expectedIssuer`）、TTL 上限 `MAX_TTL=3600s`、禁止 `aud='*'`（签发与校验两侧都拒，外来令牌同样拦）。
+- **A-04** AID 新增 `verifyAIDWithPin()`（TOFU + 显式轮换声明），`validateAID` 校验 `expires_at` 且缺该字段即拒 —— 过期身份不再永久有效。
+- **A-05** 签名分档：`signMessage(p, {signerPrivateKey})` 走 Ed25519（只凭公钥可验，不可否认），HMAC 路径显式标注 `non_repudiable:false`；PSK 派生密钥的信任域边界写进注释。
+- **A-06** `bindToken` 强制 secret（无 secret 的绑定值 = 公开元组哈希，任何人可算）；`verifyBinding(a,b,secret)` 透传 secret，缺失直接 `missing_secret`。
+- **A-07** 会话密钥加**身份绑定**：双方 AID 长期私钥对 transcript（双方 agent_id + 两 nonce + 两临时公钥）签名，中间人换公钥即 `identity_binding_failed`。
+- **A-08** 证据账本：seq/prev_hash 以**磁盘末行**为准（不再用内存长度）、文件锁 + fsync、锁超时 fail-closed；`TrustStore.replay` 只采信**已验签**条目，拒收项留痕到 `_rejectedEntries`（不静默丢弃）。
+- **A-09** 限流桶键改由**已验签身份**派生；未验签流量统一按 IP 计桶（实测：200 个伪造 agentId → 200/200 放行的路径已封）；replay 缓存加硬淘汰（不再只删过期项 → nonce 洪水 OOM）。
+- **A-11** `run-all-tests.js` 补登记 3 个「守 P0 却不在闸门里」的套件；**汇总解析器**重写（见下）。
+
+### P2
+- **A-10** 审计落盘失败不再「打印一行仍返回成功」→ 默认抛 `AUDIT_DISK_WRITE_FAILED`（`CSB_AUDIT_DEGRADE=1` 才降级且留痕）；锁等待自旋改 `Atomics.wait`（不再 CPU 空转钉死事件循环）。
+- **A-12** `test-handshake.js` 不再把 Level 0 直连固化为规格，改为断言「必须拒绝」，并补外部 `directSession` 复现负例。
+- **A-13** 三个脚本去掉写死 `/home/node/...` 与本机拓扑：路径按 `__dirname` 解析，地址/端口走环境变量。
+- **A-14** `.gitignore` 原 `data/*.bak-*` 匹配不到 `data/*.bak.2026xxxx`（点号），旧公钥备份已 `git rm --cached`；现在 `. - _` 三种分隔符全覆盖。
+- **A-15** AID 签名改用**规范化序列化**（键名递归排序）；验签新口径优先、旧口径兼容并显式标注 `canonical:'legacy'`。
+- **S-16** 新增 `test/test-facade.js`：67 个门面导出逐一验存在、与深引**同引用**（防两份模块实例）、经门面跑通主链路；`audit-chain.test.js` 从 `lib/audit/` 移到 `test/`。
+- **S-17** `audit-badlines.js` 拆出 `analyze()` 可测函数，退出码修正为 0=干净 / 2=有坏行 / 1=读不到（原 `exit(bad.length?0:0)` 两边都 0 = 永远绿）。
+  若琢 11-29 已为它写了集成测试（7 例，覆盖行号/原始字节/时间夹逼/尾行截断/口径一致），本版在其后追加 4 例退出码三态 + 一条变异自检，合并为同一文件。
+
+### ⚠️ 测量口径修正（本版最该记住的一条）
+
+`run-all-tests.js` 的汇总解析器只认 `通过: N\n失败: M` 一种排版。本轮新增测试写成同行两空格分隔 → **32 个用例被静默计 0**，总数 408「看起来没错」。
+更早的 `audit-chain.js` 打成 `21/21 通过` → 只被兜底数到 1 行 ✅，**少算 20**。
+修法：多口径解析（换行/同行、`N passed`、`N/M 通过`、`ℹ pass`）+ ✅/❌ 行兜底 + **解析不到就判失败**（不许把「没算清」混进全绿）+ 每个文件打印「计入 N 通过 / M 失败」。
+修后真实 **445/445**（此前对外报的 408、440 都是少算的：408 → 补 32 例同行格式 → 440 → 补 audit-chain 的 21/21 口径 + 若琢 11-29 的 7 例 → 445）。
+
+> 同一形态的错在 11-29、12-02 已各犯一次。这次不改「某个格式」，改的是**判据**：
+> 新增任何输出格式必须同步汇总解析器；汇总器解析不到必须非零退出。
+
+### 验证
+- 全量 **445/445** 通过（31 个套件，零 skip/only）。
+- 每个 finding 都有对应负例；关键几条带**变异自检**（把修复改回去，测试必须红）。
+
 ## v1.1.1（2026-11-28）— P0：末行截断不再静默判绿 + 追加 fsync
 
 ### 症状

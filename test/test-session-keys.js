@@ -158,5 +158,103 @@ test('错误消息类型拒绝', () => {
   assert.throws(() => processConfirmV2({ type: 'evil' }, generateEphemeralKeyPair()), /expected key_exchange_confirm/);
 });
 
+
+// ══ A-07：身份绑定（transcript 签名） ══════════════════════════════
+const crypto = require('crypto');
+const { buildTranscript, signTranscript } = require('../lib/transport/session-keys');
+
+function mkId() {
+  const kp = crypto.generateKeyPairSync('ed25519');
+  return { privateKey: kp.privateKey, publicJwk: kp.publicKey.export({ format: 'jwk' }) };
+}
+
+test('A-07：带长期身份钥签名 → 双方协商成功且身份校验通过', () => {
+  const callerId = mkId();
+  const calleeId = mkId();
+  const callerKp = generateEphemeralKeyPair();
+  const calleeKp = generateEphemeralKeyPair();
+  const neg = new SessionKeyNegotiator();
+
+  const request = neg.initiate({ callerId: CALLER, calleeId: CALLEE, callerKeyPair: callerKp });
+  const response = neg.processRequest(request, { calleeKeyPair: calleeKp, identityPrivateKey: calleeId.privateKey });
+  const { confirm, sessionKey: callerKey } = neg.processResponse(request, response, {
+    callerKeyPair: callerKp, identityPrivateKey: callerId.privateKey
+  });
+  const { sessionKey: calleeKey } = processConfirmV2(confirm, calleeKp, {
+    callerIdentityPublicKey: callerId.publicJwk,
+    requireIdentityBinding: true,
+  });
+  assert.ok(callerKey.equals(calleeKey));
+});
+
+test('A-07：中间人换掉 caller 公钥 → transcript_sig 验不过（旧实现这里会通过）', () => {
+  const callerId = mkId();
+  const calleeId = mkId();
+  const callerKp = generateEphemeralKeyPair();
+  const mitmKp = generateEphemeralKeyPair();
+  const calleeKp = generateEphemeralKeyPair();
+  const neg = new SessionKeyNegotiator();
+
+  const request = neg.initiate({ callerId: CALLER, calleeId: CALLEE, callerKeyPair: callerKp });
+  const response = neg.processRequest(request, { calleeKeyPair: calleeKp, identityPrivateKey: calleeId.privateKey });
+  const { confirm } = neg.processResponse(request, response, {
+    callerKeyPair: callerKp, identityPrivateKey: callerId.privateKey
+  });
+
+  // MITM 把 caller 的临时公钥换成自己的（想接管会话密钥）
+  confirm.caller_pubkey = encodePublicKey(mitmKp.publicJwk);
+  // 两条路都会拒：换公钥后 sign_nonce_b 先验不过；即便签名协议改了，
+  // transcript_sig 也一定验不过。这里接受任一拒绝，但必须**抛错**。
+  assert.throws(
+    () => processConfirmV2(confirm, calleeKp, { callerIdentityPublicKey: callerId.publicJwk, requireIdentityBinding: true }),
+    /identity_binding_failed|sign_nonce_b verification failed/
+  );
+});
+
+test('A-07：换公钥但重签 sign_nonce_b → 仍被 transcript_sig 拦住（证明身份绑定独立生效）', () => {
+  const callerId = mkId();
+  const calleeId = mkId();
+  const callerKp = generateEphemeralKeyPair();
+  const mitmKp = generateEphemeralKeyPair();
+  const calleeKp = generateEphemeralKeyPair();
+  const neg = new SessionKeyNegotiator();
+  const { signNonce } = require('../lib/transport/session-keys');
+
+  const request = neg.initiate({ callerId: CALLER, calleeId: CALLEE, callerKeyPair: callerKp });
+  const response = neg.processRequest(request, { calleeKeyPair: calleeKp, identityPrivateKey: calleeId.privateKey });
+  const { confirm } = neg.processResponse(request, response, {
+    callerKeyPair: callerKp, identityPrivateKey: callerId.privateKey
+  });
+
+  // MITM 换成自己的公钥，并用自己私钥补一个合法的 sign_nonce_b
+  confirm.caller_pubkey = encodePublicKey(mitmKp.publicJwk);
+  confirm.sign_nonce_b = signNonce(confirm.nonce_b, mitmKp.privateKey);
+
+  assert.throws(
+    () => processConfirmV2(confirm, calleeKp, { callerIdentityPublicKey: callerId.publicJwk, requireIdentityBinding: true }),
+    /identity_binding_failed/
+  );
+});
+
+test('A-07：requireIdentityBinding=true 但没签名 → 拒绝（不允许静默降级）', () => {
+  const callerKp = generateEphemeralKeyPair();
+  const calleeKp = generateEphemeralKeyPair();
+  const neg = new SessionKeyNegotiator();
+  const request = neg.initiate({ callerId: CALLER, calleeId: CALLEE, callerKeyPair: callerKp });
+  const response = neg.processRequest(request, { calleeKeyPair: calleeKp });
+  const { confirm } = neg.processResponse(request, response, { callerKeyPair: callerKp });
+  assert.throws(
+    () => processConfirmV2(confirm, calleeKp, { callerIdentityPublicKey: mkId().publicJwk, requireIdentityBinding: true }),
+    /identity_binding_required/
+  );
+});
+
+test('A-07：transcript 对身份名敏感（换 caller_id 即失效）', () => {
+  const callerId = mkId();
+  const a = buildTranscript({ callerId: CALLER, calleeId: CALLEE, nonceA: 'a', nonceB: 'b', callerPubkey: 'k1', calleePubkey: 'k2' });
+  const b = buildTranscript({ callerId: 'victim@1.1.1.1:3100', calleeId: CALLEE, nonceA: 'a', nonceB: 'b', callerPubkey: 'k1', calleePubkey: 'k2' });
+  assert.notStrictEqual(a, b);
+});
+
 console.log(`\n通过: ${passed}\n失败: ${failed}\n`);
 process.exit(failed > 0 ? 1 : 0);

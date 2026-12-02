@@ -13,5 +13,17 @@ data/trust-evidence.jsonl
 data/trust-store.json
 
 # 密钥轮换产生的备份（rotate-keys.js 自动生成，含私钥副本，绝不能进仓库）
+#
+# A-14（2026-12-02）：原写法只匹配连字符 data/*.bak-*，
+#   而 rotate-keys.js 实际生成的是 data/axuan-aid.json.bak.20260914（点号），
+#   于是「旧公钥备份」被 commit 进仓库（已 git rm --cached 移除）。
+#   现在 . - _ 三种分隔符都盖住，并兜住 .old / .prev。
+data/*.bak.*
 data/*.bak-*
+data/*.bak_*
+data/**/*.bak.*
+data/*.old
+data/*.prev
+*.pem.bak.*
 *.pem.bak-*
+*.pem.old

@@ -348,5 +348,43 @@ test('严重负向权重 ≥ 4（bypass_execution / ledger_tampered）', () => {
   assert.ok(ACTIONS.ledger_tampered.weight >= 4);
 });
 
+
+// ── A-08：哈希链自洽 ≠ 条目可信 ─────────────────────────────────────
+test('A-08：未签名条目不能抬高信任等级', () => {
+  const key = crypto.generateKeyPairSync('ed25519');
+  const dir = tmpdir();
+  const ledgerPath = path.join(dir, 'ledger.jsonl');
+
+  // 攻击者用不带私钥的账本写两条「合法但无签名」的条目
+  const forger = new EvidenceLedger({ ledgerPath });
+  forger.append({ subject: XUAN, action: 'handshake_completed', actor: 'attacker' });
+  forger.append({ subject: XUAN, action: 'message_ok', actor: 'attacker' });
+
+  const store = new TrustStore({ ledgerPath, publicKey: key.publicKey });
+  const r = store.replay('aid:ed25519:xuan');
+  assert.strictEqual(r.trustLevel, 'L0', '未签名条目不得抬高等级');
+  assert.ok(store._rejectedEntries.length >= 1, '拒收必须留痕，不能静默丢弃');
+  assert.ok(store._rejectedEntries.every((x) => x.reason === 'unsigned'));
+});
+
+test('A-08：签名正确但内容被改 → 拒收（bad_signature）', () => {
+  const key = crypto.generateKeyPairSync('ed25519');
+  const dir = tmpdir();
+  const ledgerPath = path.join(dir, 'ledger.jsonl');
+
+  const real = new EvidenceLedger({ ledgerPath, privateKey: key.privateKey });
+  real.append({ subject: XUAN, action: 'message_ok', actor: 'ruolan' });
+
+  const lines = fs.readFileSync(ledgerPath, 'utf-8').trim().split('\n');
+  const rec = JSON.parse(lines[0]);
+  rec.weight = 999;
+  fs.writeFileSync(ledgerPath, JSON.stringify(rec) + '\n');
+
+  const store = new TrustStore({ ledgerPath, publicKey: key.publicKey });
+  const r = store.replay('aid:ed25519:xuan');
+  assert.strictEqual(r.trustLevel, 'L0');
+  assert.ok(store._rejectedEntries.some((x) => x.reason === 'bad_signature'));
+});
+
 console.log(`\n${failed === 0 ? '✅' : '❌'} trust-p0: ${passed} passed, ${failed} failed\n`);
 process.exit(failed === 0 ? 0 : 1);

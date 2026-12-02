@@ -7,18 +7,19 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 
-const { HandshakeManager, SECURITY_LEVEL } = require('/home/node/.openclaw/workspace/csb-security/lib/handshake/handshake');
+// [A-13 · 2026-12-02] 路径按 __dirname 解析，地址可被环境变量覆盖
+const { HandshakeManager, SECURITY_LEVEL } = require('../lib/handshake/handshake');
 
-const DATA = '/home/node/.openclaw/workspace/csb-security/data';
+const DATA = process.env.CSB_DATA_DIR || path.join(__dirname, '..', 'data');
 const CALLER_AID = JSON.parse(fs.readFileSync(path.join(DATA, 'ruolan-aid.json'), 'utf8'));
 const CALLER_KEY = fs.readFileSync(path.join(DATA, 'ruolan-private-key.pem'), 'utf8');
 const CALLEE_AID = JSON.parse(fs.readFileSync(path.join(DATA, 'mingde-aid.json'), 'utf8'));
 const USER_KEY = fs.readFileSync(path.join(DATA, 'yilan-user-key.pem'), 'utf8');
 const USER_ID = 'user-yilan@csb';
 
-const CALLER_ID = 'ruolan@172.28.0.214:3100';
-const CALLEE_ID = 'mingde@csbc.lilozkzy.top:3100';
-const CALLEE_ENDPOINT = 'http://csbc.lilozkzy.top:3100/a2a/handshake';
+const CALLER_ID = CALLER_AID.agent_id;
+const CALLEE_ID = CALLEE_AID.agent_id;
+const CALLEE_ENDPOINT = process.env.CSB_CALLEE_HANDSHAKE || 'http://csbc.lilozkzy.top:3100/a2a/handshake';
 const SCOPES = ['a2a:send'];  // 明德的 allowedScopes 只有 a2a:send
 
 function post(url, body, timeout = 20000) {

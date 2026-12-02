@@ -12,13 +12,14 @@ const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
 
-// ============ 若兰身份 ============
-const MY_ID = 'ruolan@172.28.0.214:3100';
-const MY_ENDPOINT = 'http://172.28.0.214:3100/a2a/json-rpc';
+// ============ 本机身份（A-13：不写死拓扑，优先取环境/身份文件） ============
+const MY_ID = process.env.CSB_SELF_ID || 'ruolan@127.0.0.1:3100';
+const MY_ENDPOINT = process.env.CSB_SELF_ENDPOINT || 'http://127.0.0.1:3100/a2a/json-rpc';
 
-// ============ 目标（墨丘） ============
-const CALLEE_ID = process.argv[2] || '墨丘@172.28.0.7:3100';
-const CALLEE_HS = process.argv[3] || 'http://172.28.0.7:3100/a2a/handshake';
+// ============ 目标 ============
+// 默认值是早先的一次真实联调样例，不是契约：务必用 argv 或环境变量指到实际对端。
+const CALLEE_ID = process.argv[2] || process.env.CSB_CALLEE_ID || 'callee@127.0.0.1:3101';
+const CALLEE_HS = process.argv[3] || process.env.CSB_CALLEE_HANDSHAKE || 'http://127.0.0.1:3101/a2a/handshake';
 // 可选第 4 参：请求 scopes（逗号分隔），默认 ['a2a.message','a2a.relay']
 const REQ_SCOPES = process.argv[4] ? process.argv[4].split(',') : ['a2a.message', 'a2a.relay'];
 
