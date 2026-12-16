@@ -1,0 +1,38 @@
+{
+  "name": "csb-core",
+  "version": "0.1.0",
+  "description": "CSB 契约内核（可嵌入库 · 零 npm 依赖）",
+  "main": "index.js",
+  "dependencies": {},
+  "scripts": {
+    "test": "node test/cst-truth-table.js && node test/red/cst-wrong-offset.js && node test/parity/batch1-parity.js && node test/red/batch1-parity-can-fail.js && node test/parity/batch2-parity.js && node test/red/batch2-parity-can-fail.js",
+    "test:cst": "node test/cst-truth-table.js",
+    "test:parity": "node test/parity/batch1-parity.js",
+    "test:standalone": "node test/cst-truth-table.js && node test/red/cst-wrong-offset.js && node test/compat-version.js && node test/red/compat-must-throw.js && sh test/conformance/self-test.sh"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lilozhao/csb-core.git"
+  },
+  "files": [
+    "criteria",
+    "crypto",
+    "cst",
+    "protocol",
+    "index.js",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "csb",
+    "a2a",
+    "agent",
+    "verification",
+    "ed25519",
+    "zero-dependency"
+  ]
+}
