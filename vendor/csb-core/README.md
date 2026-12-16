@@ -40,6 +40,24 @@ core.assertCompat('0.1', { who: 'csb-a2a-aip' }); // 通过 → 返回凭据；�
 为什么是抛错而不是返回 `false`：`if (!ok) { /* 继续 */ }` 会把版本差伪装成判据错 ——
 同一条判据在两个版本上可能给出不同答案，静默降级比崩溃更难查。
 
+## 便携快照门禁：vendor 副本是不是发布体
+
+方案丁把这份内核以**快照拷贝**放进各子系统仓的 `vendor/csb-core/`。快照会不会被改、有没有夹带？
+随包自带一份 `snapshot-manifest.json`（发布体每个文件的 md5），任何宿主仓都能就地自证：
+
+```bash
+node vendor/csb-core/scripts/verify-snapshot.js     # 在宿主仓根执行
+# 或：node scripts/verify-snapshot.js              # 在 csb-core / vendor/csb-core 目录内
+```
+
+判据三条，全是机械的：① 清单里的文件逐个 md5 一致；② 多出未登记文件也算失败（夹带私货）；
+③ 清单 `version` == `package.json` 的 `version`（换内容忘升版会红）。退出码 `0/1/2`。
+
+内核升版后由发布方重算：`npm run manifest`（`node scripts/gen-snapshot-manifest.js`）。
+门禁自己也被测：`node test/snapshot-manifest.js`（干净→PASS、改一字节→FAIL、多文件→FAIL、版本不符→FAIL，7/7）。
+
+> 边界：清单不包含它自身（自引用哈希无解）；`test/conformance/artifacts/` 是运行产物，不入清单。
+
 ## 测试：分两类，别混
 
 **A · 自带测试（独立 clone 即可跑）**
@@ -48,7 +66,7 @@ core.assertCompat('0.1', { who: 'csb-a2a-aip' }); // 通过 → 返回凭据；�
 node test/cst-truth-table.js          # CST 真值表 18 项
 node test/red/cst-wrong-offset.js     # 能红自证：+08:00 改 +00:00 必须算错跨零点业务日
 sh test/conformance/self-test.sh      # 六步 kit 的自测
-npm run test:standalone               # 以上三条
+npm run test:standalone               # 以上三条 + 版本契约 + 快照清单自证
 ```
 
 **B · 迁移期对照测试（需要原仓库在旁边，不是内核的一部分）**

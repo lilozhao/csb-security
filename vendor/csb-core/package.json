@@ -8,7 +8,9 @@
     "test": "node test/cst-truth-table.js && node test/red/cst-wrong-offset.js && node test/parity/batch1-parity.js && node test/red/batch1-parity-can-fail.js && node test/parity/batch2-parity.js && node test/red/batch2-parity-can-fail.js",
     "test:cst": "node test/cst-truth-table.js",
     "test:parity": "node test/parity/batch1-parity.js",
-    "test:standalone": "node test/cst-truth-table.js && node test/red/cst-wrong-offset.js && node test/compat-version.js && node test/red/compat-must-throw.js && sh test/conformance/self-test.sh"
+    "test:standalone": "node test/cst-truth-table.js && node test/red/cst-wrong-offset.js && node test/compat-version.js && node test/red/compat-must-throw.js && node test/snapshot-manifest.js && sh test/conformance/self-test.sh",
+    "verify:snapshot": "node scripts/verify-snapshot.js",
+    "manifest": "node scripts/gen-snapshot-manifest.js"
   },
   "engines": {
     "node": ">=18"
